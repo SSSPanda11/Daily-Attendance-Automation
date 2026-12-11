@@ -6,10 +6,9 @@ Usage:
     python daily_attendance_automation.py                      # auto-detect the two downloads in the current folder
     python daily_attendance_automation.py ATT.xlsx MTD.xlsx    # explicit files
     python daily_attendance_automation.py -o D:/Reports        # custom output parent folder
-    python daily_attendance_automation.py --group-by circlewise # select circle-wise detail files
+    python daily_attendance_automation.py --group-by circlewise # legacy option; both groupings are created
     python daily_attendance_automation.py --recalc             # also cache formula values via LibreOffice + cross-check
-If --group-by is omitted, an interactive run asks whether to create agency-wise or circle-wise detail files.
-Non-interactive runs default to agency-wise; use --group-by to choose explicitly.
+Agency-wise and circle-wise detail files and summary screenshots are always created.
 
 Output parent folder, in order of priority:
     1. -o / --output
@@ -20,13 +19,13 @@ Input 1 : daily frontend download  (Checked In list, only people who checked in)
 Input 2 : MTD download             (all MEs with MTD / vacant days / Agency)
 Output  : <output>/<report date YYYY-MM-DD>/
     1. National_ME_MTD_Attendance_Report_<d>_<Month>_<yyyy>.xlsx (Report + Summary sheets)
-    2. Selected detail files: one per agency (IMS, Asiatic) or one per circle
-    3. Summary PNG screenshots for the selected grouping (including User Changed Count)
+    2. Agency-wise detail files (IMS, Asiatic) and circle-wise detail files
+    3. National, agency, and per-circle summary PNG screenshots (including User Changed Count)
        (per-circle files and screenshots are stored in Circle_wise/)
 The Excel "Report Generate Time" uses the input report date and the script's local run time.
 
 E-mail (sent automatically after the files are created):
-    * One e-mail per selected agency or circle -> its Excel file attached + summary screenshot in the body.
+    * One e-mail per agency and circle -> its Excel file attached + summary screenshot in the body.
     * One NATIONAL e-mail    -> master workbook (National_ME_MTD_Attendance_Report_<d>_<Month>_<yyyy>.xlsx) attached,
                                 1 national summary screenshot in the body.
     Recipients come from the Excel list (one sheet per circle, IMS and Asiatic sheets, and a NATIONAL sheet;
@@ -521,35 +520,26 @@ def write_circle_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str) -> d
     return out
 
 
-def write_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str,
-                      grouping: str) -> list[Path]:
+def write_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str) -> list[Path]:
     try:
         import matplotlib  # noqa: F401  (only this import is guarded, not the drawing code)
     except ImportError:
         log.warning("Screenshots skipped - run: pip install matplotlib")
         return []
     out = []
-    if grouping == "circlewise":
-        circles = sorted(rep["Circle"].unique())
-        p = outdir / f"Summary_Circle_wise_{d_plain}.png"
-        save_table_png(p, SCREENSHOT_BASE_HEAD + VD_COLS,
-                       add_total(screenshot_summary_rows(summary_numbers(rep, circles))),
-                       title="National")
+    for agency in AGENCIES:
+        sub = rep[rep["Agency"] == agency]
+        rows = add_total(screenshot_summary_rows(summary_numbers(
+            sub, sorted(sub["Circle"].unique()))))
+        p = outdir / f"Summary_{agency}_{d_plain}.png"
+        save_table_png(p, SCREENSHOT_BASE_HEAD + VD_COLS, rows, title=agency)
         out.append(p)
-    else:
-        for agency in AGENCIES:
-            sub = rep[rep["Agency"] == agency]
-            rows = add_total(screenshot_summary_rows(summary_numbers(
-                sub, sorted(sub["Circle"].unique()))))
-            p = outdir / f"Summary_{agency}_{d_plain}.png"
-            save_table_png(p, SCREENSHOT_BASE_HEAD + VD_COLS, rows, title=agency)
-            out.append(p)
-        circles = sorted(rep["Circle"].unique())
-        p = outdir / f"Summary_National_{d_plain}.png"
-        save_table_png(p, SCREENSHOT_BASE_HEAD + VD_COLS,
-                       add_total(screenshot_summary_rows(summary_numbers(rep, circles))),
-                       title="National")
-        out.append(p)
+    circles = sorted(rep["Circle"].unique())
+    p = outdir / f"Summary_Circle_wise_{d_plain}.png"
+    save_table_png(p, SCREENSHOT_BASE_HEAD + VD_COLS,
+                   add_total(screenshot_summary_rows(summary_numbers(rep, circles))),
+                   title="National")
+    out.append(p)
     return out
 
 
@@ -558,7 +548,7 @@ def write_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str,
 class BuildResult:
     """Everything the e-mail step needs to know about what was created."""
     report_dt: datetime
-    grouping: str = "agencywise"
+    grouping: str = "both"
     files: list = field(default_factory=list)            # every file created
     master: Path | None = None
     agency_files: list = field(default_factory=list)
@@ -611,31 +601,29 @@ def load_combined_report(path: Path, script_run_time: datetime | None = None) ->
 
 def write_grouped_outputs(rep: pd.DataFrame, outdir: Path, d_ord: str, d_plain: str,
                           result: BuildResult) -> list[Path]:
-    """Create only the selected agency-wise or circle-wise detail files."""
+    """Create agency-wise and circle-wise detail files and circle summaries."""
     out = []
-    if result.grouping == "agencywise":
-        for agency in AGENCIES:
-            p = outdir / f"{agency}_ME_Attendance_Report_{d_ord}.xlsx"
-            write_agency_file(rep, agency, p)
-            out.append(p)
-            result.agency_files.append(p)
-    else:
-        circle_dir = outdir / "Circle_wise"
-        circle_dir.mkdir(exist_ok=True)
-        for circle in sorted(rep["Circle"].unique()):
-            p = circle_dir / f"{safe_name(circle)}_ME_Attendance_Report_{d_ord}.xlsx"
-            write_filtered_file(rep[rep["Circle"] == circle], p)
-            out.append(p)
-            result.circle_outputs[circle] = {"xlsx": p, "png": None}
-        circle_pngs = write_circle_screenshots(rep, circle_dir, d_plain)
-        for circle, png in circle_pngs.items():
-            result.circle_outputs[circle]["png"] = png
-        out += list(circle_pngs.values())
+    for agency in AGENCIES:
+        p = outdir / f"{agency}_ME_Attendance_Report_{d_ord}.xlsx"
+        write_agency_file(rep, agency, p)
+        out.append(p)
+        result.agency_files.append(p)
+    circle_dir = outdir / "Circle_wise"
+    circle_dir.mkdir(exist_ok=True)
+    for circle in sorted(rep["Circle"].unique()):
+        p = circle_dir / f"{safe_name(circle)}_ME_Attendance_Report_{d_ord}.xlsx"
+        write_filtered_file(rep[rep["Circle"] == circle], p)
+        out.append(p)
+        result.circle_outputs[circle] = {"xlsx": p, "png": None}
+    circle_pngs = write_circle_screenshots(rep, circle_dir, d_plain)
+    for circle, png in circle_pngs.items():
+        result.circle_outputs[circle]["png"] = png
+    out += list(circle_pngs.values())
     return out
 
 
 def build(att_path: Path, mtd_path: Path, out_parent: Path, recalc: bool = False,
-          grouping: str = "agencywise", script_run_time: datetime | None = None) -> BuildResult:
+          grouping: str = "both", script_run_time: datetime | None = None) -> BuildResult:
     att, mtd = load_inputs(att_path, mtd_path)
     dt = parse_report_time(att["Report Generate Time"].iloc[0])
     script_run_time = script_run_time or datetime.now()
@@ -649,7 +637,7 @@ def build(att_path: Path, mtd_path: Path, out_parent: Path, recalc: bool = False
     rep = m[REPORT_COLS]
 
     out = []
-    result = BuildResult(report_dt=dt, grouping=grouping)
+    result = BuildResult(report_dt=dt, grouping="both")
     master = outdir / f"National_ME_MTD_Attendance_Report_{d_plain}.xlsx"
     write_master(rep, master)
     out.append(master)
@@ -658,14 +646,10 @@ def build(att_path: Path, mtd_path: Path, out_parent: Path, recalc: bool = False
         recalc_and_verify(master, summary_numbers(rep, sorted(rep["Circle"].unique())))
 
     out += write_grouped_outputs(rep, outdir, d_ord, d_plain, result)
-    result.summary_pngs = write_screenshots(rep, outdir, d_plain, grouping)
+    result.summary_pngs = write_screenshots(rep, outdir, d_plain)
     out += result.summary_pngs
-    if grouping == "circlewise":
-        result.national_summary_png = next(
-            (p for p in result.summary_pngs if p.name.startswith("Summary_Circle_wise_")), None)
-    else:
-        result.national_summary_png = next(
-            (p for p in result.summary_pngs if p.name.startswith("Summary_National_")), None)
+    result.national_summary_png = next(
+        (p for p in result.summary_pngs if p.name.startswith("Summary_Circle_wise_")), None)
 
     log.info("Report time: %s | MTD MEs: %d | Checked in: %d | Absent: %d",
              att["Report Generate Time"].iloc[0], len(rep),
@@ -798,22 +782,20 @@ def send_reports(result: BuildResult, email_list: Path, password: str, test_to: 
     stats = {"sent": [], "failed": [], "skipped": []}
 
     jobs = []   # (label, sheet key, subject, intro text, attachments, inline images)
-    if result.grouping == "circlewise":
-        for circle, f in sorted(result.circle_outputs.items()):
-            inline = [f["png"]] if f.get("png") else []
-            subject = f"ME Attendance Report - {circle} Circle Till [{date_txt}]"
-            intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
-                     "The circle summary screenshot is included below.")
-            jobs.append((circle, circle.strip().upper(), subject,
-                         intro, [f["xlsx"]], inline))
-    else:
-        for agency, report_file in zip(AGENCIES, result.agency_files):
-            inline = [p for p in result.summary_pngs if p.name.startswith(f"Summary_{agency}_")]
-            subject = f"ME Attendance Report - {agency} Agency Till [{date_txt}]"
-            intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
-                     "The agency summary screenshot is included below.")
-            jobs.append((agency, agency.upper(), subject,
-                         intro, [report_file], inline))
+    for agency, report_file in zip(AGENCIES, result.agency_files):
+        inline = [p for p in result.summary_pngs if p.name.startswith(f"Summary_{agency}_")]
+        subject = f"ME Attendance Report - {agency} Agency Till [{date_txt}]"
+        intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
+                 "The agency summary screenshot is included below.")
+        jobs.append((agency, agency.upper(), subject,
+                     intro, [report_file], inline))
+    for circle, f in sorted(result.circle_outputs.items()):
+        inline = [f["png"]] if f.get("png") else []
+        subject = f"ME Attendance Report - {circle} Circle Till [{date_txt}]"
+        intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
+                 "The circle summary screenshot is included below.")
+        jobs.append((circle, circle.strip().upper(), subject,
+                     intro, [f["xlsx"]], inline))
     subject = f"National ME MTD Attendance Report Till [{date_txt}]"
     intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
              "The national summary screenshot is included below.")
@@ -909,7 +891,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--recalc", action="store_true",
                    help="recalculate formulas with LibreOffice and cross-check against pandas")
     p.add_argument("--group-by", choices=("agencywise", "circlewise"),
-                   help="create detail files agency-wise or circle-wise (prompts when omitted)")
+                   help="legacy option; both agency-wise and circle-wise files are always created")
     p.add_argument("--no-email", action="store_true", help="create the files but do not send any e-mail")
     p.add_argument("--test-to", metavar="ADDRESS",
                    help="send every e-mail only to this address (subject gets [TEST]) instead of the real lists")
@@ -921,18 +903,8 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 def choose_grouping(grouping: str | None) -> str:
     if grouping:
-        return grouping
-    if not sys.stdin.isatty():
-        log.info("No interactive terminal; using agencywise output. Use --group-by to select another mode.")
-        return "agencywise"
-    while True:
-        choice = input("Create detail files agencywise or circlewise? [1=agencywise, 2=circlewise]: ")
-        normalized = choice.strip().lower()
-        if normalized in {"1", "agency", "agencywise"}:
-            return "agencywise"
-        if normalized in {"2", "circle", "circlewise"}:
-            return "circlewise"
-        print("Please enter 1 (agencywise) or 2 (circlewise).")
+        log.info("--group-by is ignored; creating both agency-wise and circle-wise reports.")
+    return "both"
 
 
 def main(argv=None) -> int:
@@ -970,20 +942,16 @@ def main(argv=None) -> int:
             outdir = args.output / dt.strftime("%Y-%m-%d")
             outdir.mkdir(parents=True, exist_ok=True)
             out = []
-            result = BuildResult(report_dt=dt, grouping=grouping)
+            result = BuildResult(report_dt=dt, grouping="both")
             master = outdir / f"National_ME_MTD_Attendance_Report_{d_plain}.xlsx"
             write_master(rep, master)
             out.append(master)
             result.master = master
             out += write_grouped_outputs(rep, outdir, d_ord, d_plain, result)
-            result.summary_pngs = write_screenshots(rep, outdir, d_plain, grouping)
+            result.summary_pngs = write_screenshots(rep, outdir, d_plain)
             out += result.summary_pngs
-            if grouping == "circlewise":
-                result.national_summary_png = next(
-                    (p for p in result.summary_pngs if p.name.startswith("Summary_Circle_wise_")), None)
-            else:
-                result.national_summary_png = next(
-                    (p for p in result.summary_pngs if p.name.startswith("Summary_National_")), None)
+            result.national_summary_png = next(
+                (p for p in result.summary_pngs if p.name.startswith("Summary_Circle_wise_")), None)
             log.info("Report date: %s | MTD MEs: %d | Checked in: %d | Absent: %d",
                      dt.strftime("%Y-%m-%d"), len(rep),
                      (rep["Checked In"] == "Yes").sum(), (rep["Checked In"] == "No").sum())
@@ -994,7 +962,7 @@ def main(argv=None) -> int:
                 recalc_and_verify(master, summary_numbers(rep, sorted(rep["Circle"].unique())))
         else:
             result = build(att_path, mtd_path, args.output, recalc=args.recalc,
-                           grouping=grouping, script_run_time=script_run_time)
+                           script_run_time=script_run_time)
     except ValidationError as e:
         log.error("Input validation failed:%s", e)
         return 1
