@@ -30,8 +30,8 @@ E-mail (sent automatically after the files are created):
                                 1 national summary screenshot in the body.
     Recipients come from the Excel list (one sheet per circle, IMS and Asiatic sheets, and a NATIONAL sheet;
     columns "To" and "Cc").
-    The sender password is read from ATTENDANCE_EMAIL_PASSWORD when set; otherwise
-    the script prompts for it securely in the terminal.
+    The sender password is read from ATTENDANCE_EMAIL_PASSWORD; the script never prompts
+    for or stores the password.
     --no-email            create the files only, send nothing
     --test-to ADDRESS     send every e-mail ONLY to this address (subject starts with [TEST])
     --email-list FILE     use another recipient list
@@ -41,7 +41,6 @@ Needs:  pip install pandas openpyxl matplotlib
 from __future__ import annotations
 
 import argparse
-import getpass
 import logging
 import os
 import re
@@ -764,14 +763,10 @@ def smtp_send(msg: MIMEMultipart, recipients: list[str], password: str) -> None:
 
 def get_smtp_password() -> str | None:
     password = os.environ.get(EMAIL_PASSWORD_ENV, "").replace(" ", "").strip()
-    if password:
-        return password
-    try:
-        return getpass.getpass(f"SMTP password for {FROM_EMAIL}: ").replace(" ", "").strip() or None
-    except (EOFError, OSError) as e:
-        log.error("Could not prompt for SMTP password (%s). Set %s or run from a terminal.",
-                  e, EMAIL_PASSWORD_ENV)
+    if not password:
+        log.error("Set %s to an authorized Gmail App Password before sending e-mail.", EMAIL_PASSWORD_ENV)
         return None
+    return password
 
 
 def send_reports(result: BuildResult, email_list: Path, password: str, test_to: str | None = None) -> dict:
@@ -975,7 +970,7 @@ def main(argv=None) -> int:
         return 0
     password = get_smtp_password()
     if not password:
-        log.error("Files created, but e-mails NOT sent: no SMTP password was provided.")
+        log.error("Files created, but e-mails NOT sent: configure %s first.", EMAIL_PASSWORD_ENV)
         return 1
     try:
         stats = send_reports(result, args.email_list, password, test_to=args.test_to)
