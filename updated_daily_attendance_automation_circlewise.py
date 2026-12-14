@@ -502,12 +502,12 @@ def write_circle_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str) -> d
         import matplotlib  # noqa: F401
     except ImportError:
         return {}
-    head = ["Region"] + SCREENSHOT_BASE_HEAD[1:] + SUMMARY_VD_HEAD
+    head = ["Region"] + SCREENSHOT_BASE_HEAD[1:]
     out = {}
     for circle in sorted(rep["Circle"].unique()):
         sub = rep[rep["Circle"] == circle]
-        rows = add_total(screenshot_summary_rows(summary_numbers(
-            sub, sorted(sub["Region"].unique()), by="Region")))
+        region_rows = summary_numbers(sub, sorted(sub["Region"].unique()), by="Region")
+        rows = add_total([row[:len(head)] for row in screenshot_summary_rows(region_rows)])
         p = outdir / f"Summary_{safe_name(circle)}_{d_plain}.png"
         save_table_png(p, head, rows, title=circle)
         out[circle] = p
@@ -523,10 +523,11 @@ def write_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str) -> list[Pat
     out = []
     for agency in AGENCIES:
         sub = rep[rep["Agency"] == agency]
-        rows = add_total(screenshot_summary_rows(summary_numbers(
-            sub, sorted(sub["Circle"].unique()))))
+        agency_rows = summary_numbers(sub, sorted(sub["Circle"].unique()))
+        rows = add_total([row[:len(SCREENSHOT_BASE_HEAD)]
+                          for row in screenshot_summary_rows(agency_rows)])
         p = outdir / f"Summary_{agency}_{d_plain}.png"
-        save_table_png(p, SCREENSHOT_BASE_HEAD + SUMMARY_VD_HEAD, rows, title=agency)
+        save_table_png(p, SCREENSHOT_BASE_HEAD, rows, title=agency)
         out.append(p)
     circles = sorted(rep["Circle"].unique())
     p = outdir / f"Summary_Circle_wise_{d_plain}.png"
