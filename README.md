@@ -81,7 +81,24 @@ Files are written under `<output>/<report date YYYY-MM-DD>/`:
 - `Circle_wise/` — one detail workbook and one summary PNG for each circle.
 - National, IMS, and Asiatic summary PNG images.
 
-ME Codes in the master and detail workbooks are sorted A–Z. Summary tables include allocated MEs, check-in and late counts, absent/not-checked-in count, User Changed Count, and the absent/vacant-day categories.
+ME Codes in the master and detail workbooks are sorted A–Z. Summary tables show Total Allocated ME, Total Checked In, Checked In On Time (Within 9 AM), Checked In Late (After 9 AM), absent/not-checked-in count, and User Changed Count. On-time and late counts are based on the attendance file's `Checked In After 9 AM` flag and only include MEs whose `Checked In` value is `Yes`. The Excel Summary sheet and national summary PNG also include the absent/vacant-day (AD/VD) categories; agency-wise and circle-wise summary PNGs show the attendance and User Changed Count fields.
+
+## Version history
+
+### v1.1.0 — 2026-12-14
+
+- Updated the national, agency, and circle summary layouts to show the required attendance and User Changed Count fields.
+- Kept absent/vacant-day (AD/VD) logic in the Excel Summary sheet and national summary PNG.
+- Removed AD/VD logic columns from agency-wise and individual circle-wise summary PNGs.
+
+### v1.1.1 — 2026-12-14
+
+- Made the checked-in summary heading use the report's `Report Generate Time`, displaying hours and minutes without seconds.
+
+### v1.1.2 — 2026-12-14
+
+- Added a Total Checked In count and split attendance summaries into on-time (within 9 AM) and late (after 9 AM) counts.
+- Updated the national, agency, circle, and screenshot summaries to use the new attendance columns.
 
 ## Email setup
 

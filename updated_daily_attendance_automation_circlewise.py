@@ -104,7 +104,9 @@ VD_COLS = ["Absent Days (AD<3)", "Vacant Days (VD<3-5)", "Vacant Days (VD<5-7)",
 BASE_HEAD = [
     "Circle",
     "Total Allocated ME",
-    "Checked In (09:30)",
+    "Total Checked In",
+    "Checked In On Time (Within 9 AM)",
+    "Checked In Late (After 9 AM)",
     "Absent (Not Checked In)",
     "User Changed Count",
 ]
@@ -113,7 +115,6 @@ SUMMARY_VD_HEAD = [
     "Vacant UNIQ ID (VD<3-5)",
     *VD_COLS[2:],
 ]
-SCREENSHOT_BASE_HEAD = BASE_HEAD
 AGENCIES = ["IMS", "Asiatic"]
 
 ATT_REQUIRED = ["Report Generate Time", "ME Code", "Checked In", "Checked In After 9 AM", "Checkin Time"]
@@ -303,9 +304,14 @@ def summary_numbers(df: pd.DataFrame, keys, by: str = "Circle") -> list[list]:
     for c in keys:
         d = df[df[by] == c]
         checked_in = int((d["Checked In"] == "Yes").sum())
+        checked_in_on_time = int(
+            ((d["Checked In"] == "Yes") & (d["Checked In After 9 AM"] == "No")).sum())
+        checked_in_late = int(
+            ((d["Checked In"] == "Yes") & (d["Checked In After 9 AM"] == "Yes")).sum())
         not_checked_in = int((d["Checked In"] == "No").sum())
         changed_count = int(pd.to_numeric(d["User Changed Count"], errors="coerce").fillna(0).sum())
-        rows.append([c, len(d), checked_in, not_checked_in, changed_count] +
+        rows.append([c, len(d), checked_in, checked_in_on_time, checked_in_late,
+                     not_checked_in, changed_count] +
                     [int((d[b] == "Yes").sum()) for b in VD_COLS])
     return rows
 
@@ -322,7 +328,7 @@ def screenshot_summary_rows(rows: list[list]) -> list[list]:
 def write_master(rep: pd.DataFrame, path: Path) -> None:
     rep = rep.sort_values("ME Code", kind="stable").reset_index(drop=True)
     L = {name: get_column_letter(i + 1) for i, name in enumerate(REPORT_COLS)}
-    CIRC, CI, AG = L["Circle"], L["Checked In"], L["Agency"]
+    CIRC, CI, LATE, AG = L["Circle"], L["Checked In"], L["Checked In After 9 AM"], L["Agency"]
     CHANGED = L["User Changed Count"]
 
     wb = Workbook()
@@ -346,8 +352,14 @@ def write_master(rep: pd.DataFrame, path: Path) -> None:
         summary_circle = f"Summary!{get_column_letter(c0)}{r}"
         sm.cell(row=r, column=summary_col["Total Allocated ME"],
                 value=f"=COUNTIFS(Report!{CIRC}:{CIRC},{summary_circle})")
-        sm.cell(row=r, column=summary_col["Checked In (09:30)"],
+        sm.cell(row=r, column=summary_col["Total Checked In"],
                 value=f'=COUNTIFS(Report!{CIRC}:{CIRC},{summary_circle},Report!{CI}:{CI},"Yes")')
+        sm.cell(row=r, column=summary_col["Checked In On Time (Within 9 AM)"],
+                value=f'=COUNTIFS(Report!{CIRC}:{CIRC},{summary_circle},'
+                      f'Report!{CI}:{CI},"Yes",Report!{LATE}:{LATE},"No")')
+        sm.cell(row=r, column=summary_col["Checked In Late (After 9 AM)"],
+                value=f'=COUNTIFS(Report!{CIRC}:{CIRC},{summary_circle},'
+                      f'Report!{CI}:{CI},"Yes",Report!{LATE}:{LATE},"Yes")')
         sm.cell(row=r, column=summary_col["Absent (Not Checked In)"],
                 value=f'=COUNTIFS(Report!{CIRC}:{CIRC},{summary_circle},Report!{CI}:{CI},"No")')
         sm.cell(row=r, column=summary_col["User Changed Count"],
@@ -386,10 +398,14 @@ def write_master(rep: pd.DataFrame, path: Path) -> None:
             base = f'Report!{CIRC}:{CIRC},{A0}{r},Report!{AG}:{AG},"{agency}"'
             sm.cell(row=r, column=a0 + 1, value=f"=COUNTIFS({base})")
             sm.cell(row=r, column=a0 + 2, value=f'=COUNTIFS({base},Report!{CI}:{CI},"Yes")')
-            sm.cell(row=r, column=a0 + 3, value=f'=COUNTIFS({base},Report!{CI}:{CI},"No")')
+            sm.cell(row=r, column=a0 + 3,
+                    value=f'=COUNTIFS({base},Report!{CI}:{CI},"Yes",Report!{LATE}:{LATE},"No")')
             sm.cell(row=r, column=a0 + 4,
+                    value=f'=COUNTIFS({base},Report!{CI}:{CI},"Yes",Report!{LATE}:{LATE},"Yes")')
+            sm.cell(row=r, column=a0 + 5, value=f'=COUNTIFS({base},Report!{CI}:{CI},"No")')
+            sm.cell(row=r, column=a0 + 6,
                     value=f'=SUMIFS(Report!{CHANGED}:{CHANGED},{base})')
-            for k, b in enumerate(VD_COLS, start=5):
+            for k, b in enumerate(VD_COLS, start=7):
                 bl = L[b]
                 sm.cell(row=r, column=a0 + k,
                         value=f'=COUNTIFS({base},Report!{bl}:{bl},"Yes")')
@@ -439,15 +455,12 @@ def recalc_and_verify(path: Path, expected_rows: list[list]) -> None:
         for j, e in enumerate(exp[1:], start=1):
             got = ws.cell(row=SUMMARY_FIRST_ROW + i, column=SUMMARY_FIRST_COL + j).value
             if got != e:
-                mismatches.append((exp[0], heads_for(j), e, got))
+                header = ws.cell(row=SUMMARY_HEADER_ROW, column=SUMMARY_FIRST_COL + j).value
+                mismatches.append((exp[0], header, e, got))
     if mismatches:
         log.error("Excel summary differs from pandas numbers: %s", mismatches[:5])
     else:
         log.info("Cross-check OK: Excel Summary matches pandas numbers.")
-
-
-def heads_for(j: int) -> str:
-    return (BASE_HEAD + SUMMARY_VD_HEAD)[j]
 
 
 # --------------------------------------------------------------------------- 5. screenshots
@@ -502,7 +515,7 @@ def write_circle_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str) -> d
         import matplotlib  # noqa: F401
     except ImportError:
         return {}
-    head = ["Region"] + SCREENSHOT_BASE_HEAD[1:]
+    head = ["Region"] + BASE_HEAD[1:]
     out = {}
     for circle in sorted(rep["Circle"].unique()):
         sub = rep[rep["Circle"] == circle]
@@ -524,17 +537,16 @@ def write_screenshots(rep: pd.DataFrame, outdir: Path, d_plain: str) -> list[Pat
     for agency in AGENCIES:
         sub = rep[rep["Agency"] == agency]
         agency_rows = summary_numbers(sub, sorted(sub["Circle"].unique()))
-        rows = add_total([row[:len(SCREENSHOT_BASE_HEAD)]
+        rows = add_total([row[:len(BASE_HEAD)]
                           for row in screenshot_summary_rows(agency_rows)])
         p = outdir / f"Summary_{agency}_{d_plain}.png"
-        save_table_png(p, SCREENSHOT_BASE_HEAD, rows, title=agency)
+        save_table_png(p, BASE_HEAD, rows, title=agency)
         out.append(p)
     circles = sorted(rep["Circle"].unique())
     p = outdir / f"Summary_Circle_wise_{d_plain}.png"
     circlewise_rows = summary_numbers(rep, circles)
-    save_table_png(p, SCREENSHOT_BASE_HEAD,
-                   add_total([row[:len(SCREENSHOT_BASE_HEAD)]
-                              for row in screenshot_summary_rows(circlewise_rows)]),
+    save_table_png(p, BASE_HEAD + SUMMARY_VD_HEAD,
+                   add_total(screenshot_summary_rows(circlewise_rows)),
                    title="National")
     out.append(p)
     return out
