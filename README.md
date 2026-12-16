@@ -106,6 +106,19 @@ Email is sent automatically after report generation unless `--no-email` is used.
 
 Recipients are read from the configured recipient workbook. It should have a sheet for each circle, `IMS`, `Asiatic`, and `NATIONAL`. Each sheet needs a `To` column and may also have a `Cc` column. Cells may contain multiple addresses separated by commas or semicolons.
 
+Agency-wise and circle-wise emails use the following format:
+
+- Subject: `<Agency or Circle> ME Daily Attendance Report (<day> <month> - <year>)`
+- Opening: `Dear Concern,`
+- Body: `Please find attached the ME Daily Attendance Report (<day> <month> - <year>) for your respective agency/circle.`
+- The appropriate agency or circle summary screenshot is embedded below the body.
+- The email body includes `Please note, This is an automated email report. Please do not reply to this email or mark it as spam.`, followed by `Regards` and `Cockpit GLM System`.
+
+Examples:
+
+- `IMS ME Daily Attendance Report (15th December - 2026)`
+- `CHITTAGONG ME Daily Attendance Report (15th December - 2026)`
+
 The script uses Gmail SMTP with STARTTLS. It authenticates as the configured sender account and displays the configured group mailbox as the sender. Provide an authorized Gmail App Password through the `ATTENDANCE_EMAIL_PASSWORD` environment variable; the script does not prompt for or store the password.
 
 For the current PowerShell session:

@@ -737,12 +737,16 @@ def email_html(intro: str, n_images: int, test_banner: str = "") -> str:
     images = "".join(f'<p><img src="cid:img{i}" style="max-width:100%;"></p>' for i in range(n_images))
     banner = (f'<p style="background:#fff3cd;border:1px solid #e0c36a;padding:8px;">{test_banner}</p>'
               if test_banner else "")
+    automated_notice = (
+        '<p>Please note, This is an automated email report. '
+        'Please do not reply to this email or mark it as spam.</p>'
+    )
     return f"""<html>
 <body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2d3d;">
     {banner}
     <p>{intro}</p>
     {images}
-    <p>Please note, this is an automated email report. Please do not reply to this email or mark it as spam.</p>
+    {automated_notice}
     <p>Regards,<br><b>Cockpit GLM System</b></p>
     <p>----------------------------------</p>
     <p style="color:gray; font-size:12px;">{escape(DISCLAIMER)}</p>
@@ -789,16 +793,22 @@ def send_reports(result: BuildResult, email_list: Path, password: str, test_to: 
     jobs = []   # (label, sheet key, subject, intro text, attachments, inline images)
     for agency, report_file in zip(AGENCIES, result.agency_files):
         inline = [p for p in result.summary_pngs if p.name.startswith(f"Summary_{agency}_")]
-        subject = f"ME Attendance Report - {agency} Agency Till [{date_txt}]"
-        intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
-                 "The agency summary screenshot is included below.")
+        agency_date_txt = f"{ordinal(dt.day)} {dt:%B} - {dt.year}"
+        subject = f"{agency} ME Daily Attendance Report ({agency_date_txt})"
+        intro = (f"Dear Concern,<br><br>"
+                 f"Please find attached the ME Daily Attendance Report "
+                 f"({escape(agency_date_txt)}) for your respective agency.<br><br>"
+                 "<b>Here is the summary screenshot of the report:</b>")
         jobs.append((agency, agency.upper(), subject,
                      intro, [report_file], inline))
     for circle, f in sorted(result.circle_outputs.items()):
         inline = [f["png"]] if f.get("png") else []
-        subject = f"ME Attendance Report - {circle} Circle Till [{date_txt}]"
-        intro = (f"Please find the <b>{escape(subject)}</b> attached herewith this email. "
-                 "The circle summary screenshot is included below.")
+        circle_date_txt = f"{ordinal(dt.day)} {dt:%B} - {dt.year}"
+        subject = f"{circle} ME Daily Attendance Report ({circle_date_txt})"
+        intro = (f"Dear Concern,<br><br>"
+                 f"Please find attached the ME Daily Attendance Report "
+                 f"({escape(circle_date_txt)}) for your respective circle.<br><br>"
+                 "<b>Here is the summary screenshot of the report:</b>")
         jobs.append((circle, circle.strip().upper(), subject,
                      intro, [f["xlsx"]], inline))
     subject = f"National ME MTD Attendance Report Till [{date_txt}]"
